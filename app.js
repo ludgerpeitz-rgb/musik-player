@@ -1584,5 +1584,22 @@
     }
   }
 
+  // Neue Version auf dem Server? Dann einmal neu laden (GitHub Pages speichert Seiten bis zu 10 Min. zwischen)
+  async function checkForUpdate() {
+    try {
+      const mine = ([...document.scripts].map((s) => s.src).find((s) => /app\.js/.test(s)) || '').match(/v=(\d+)/);
+      const html = await fetch(location.pathname + '?u=' + Date.now(), { cache: 'no-store' }).then((r) => r.text());
+      const latest = html.match(/app\.js\?v=(\d+)/);
+      if (mine && latest && latest[1] !== mine[1] && sessionStorage.getItem('mp_reloaded') !== latest[1]) {
+        sessionStorage.setItem('mp_reloaded', latest[1]);
+        if (audio.paused) location.reload();
+      }
+    } catch (e) { /* offline */ }
+  }
+
   start();
+  checkForUpdate();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForUpdate();
+  });
 })();
