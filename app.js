@@ -975,6 +975,80 @@
   }
 
   // ---------- Anzeige: Player ----------
+  // ---------- Farben aus dem Cover ----------
+  const colorCache = new Map();
+  function coverColor(url) {
+    if (colorCache.has(url)) return Promise.resolve(colorCache.get(url));
+    return new Promise((resolve) => {
+      const img = new Image();
+      if (/^https?:/.test(url)) img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        let rgb = null;
+        try {
+          const cv = document.createElement('canvas');
+          cv.width = cv.height = 24;
+          const cx = cv.getContext('2d');
+          cx.drawImage(img, 0, 0, 24, 24);
+          const d = cx.getImageData(0, 0, 24, 24).data;
+          let r = 0, g = 0, b = 0, w = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            const mx = Math.max(d[i], d[i + 1], d[i + 2]);
+            const mn = Math.min(d[i], d[i + 1], d[i + 2]);
+            const wt = 1 + ((mx - mn) / 255) * 8 * (mx > 40 ? 1 : 0.2); // kräftige Farben zählen mehr
+            r += d[i] * wt; g += d[i + 1] * wt; b += d[i + 2] * wt; w += wt;
+          }
+          rgb = [r / w, g / w, b / w];
+        } catch (e) { /* Bild nicht lesbar */ }
+        colorCache.set(url, rgb);
+        resolve(rgb);
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+  }
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    let h = 0, s = 0;
+    const l = (mx + mn) / 2;
+    if (mx !== mn) {
+      const d = mx - mn;
+      s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+      h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      h *= 60;
+    }
+    return [h, s * 100, l * 100];
+  }
+  function applyTheme(h, s) {
+    const root = document.documentElement.style;
+    const sat = Math.max(35, Math.min(80, s));
+    root.setProperty('--accent', 'hsl(' + h + ' ' + sat + '% 62%)');
+    root.setProperty('--accent-fg', 'hsl(' + h + ' 60% 10%)');
+    root.setProperty('--tint', 'hsl(' + h + ' ' + Math.min(55, sat) + '% 20%)');
+    root.setProperty('--tint2', 'hsl(' + ((h + 40) % 360) + ' ' + Math.min(45, sat) + '% 12%)');
+    const meta = document.querySelector('meta[name=theme-color]');
+    if (meta) meta.setAttribute('content', 'hsl(' + h + ' ' + Math.min(55, sat) + '% 16%)');
+  }
+  let themeFor = '';
+  function updateTheme(t) {
+    const url = trackArt[t.id] || coverUrls[t.albumId] || '';
+    const key = t.id + '|' + url;
+    if (themeFor === key) return;
+    themeFor = key;
+    const bg = $('sheetBg');
+    bg.style.backgroundImage = url ? 'url("' + url + '")' : '';
+    if (!url) {
+      applyTheme(hashHue(t.artist), 45);
+      return;
+    }
+    coverColor(url).then((rgb) => {
+      if (themeFor !== key) return;
+      if (!rgb) return applyTheme(hashHue(t.artist), 45);
+      const [h, s, l] = rgbToHsl(rgb[0], rgb[1], rgb[2]);
+      applyTheme(Math.round(h), s < 8 || l < 6 ? 10 : s);
+    });
+  }
+
   function updateNowPlaying() {
     const t = current;
     $('nowTitle').textContent = t ? displayTitle(t) : 'Nichts ausgewählt';
@@ -987,6 +1061,7 @@
       paintCover($('nowCover'), t.albumId, t.artist, ta);
       paintCover($('bigCover'), t.albumId, t.artist, ta);
       document.title = displayTitle(t) + ' – ' + displayArtist(t);
+      updateTheme(t);
       const album = lib.albums[t.albumId];
       // Bei Samplern oder fehlendem Albumcover: Bild zum einzelnen Titel suchen
       if (!(t.id in trackArt) && album && (album.artist === VARIOUS || noCover[t.albumId])) {
@@ -1061,6 +1136,9 @@
     row.dataset.id = t.id;
     if (opts.showCover) row.appendChild(coverEl(t.albumId, 'tiny'));
     else row.appendChild(el('span', 'no', t.no ? String(t.no) : '·'));
+    const eq = el('span', 'eq');
+    eq.innerHTML = '<i></i><i></i><i></i>';
+    row.appendChild(eq);
     const txt = el('div', 'row-text');
     txt.appendChild(el('div', 'row-title', displayTitle(t)));
     txt.appendChild(el('div', 'row-sub', opts.sub || displayArtist(t) + ' · ' + t.album));
@@ -1333,11 +1411,13 @@
     audio.addEventListener('play', () => {
       $('playIcon').classList.add('hidden');
       $('pauseIcon').classList.remove('hidden');
+      document.body.classList.add('is-playing');
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
     });
     audio.addEventListener('pause', () => {
       $('playIcon').classList.remove('hidden');
       $('pauseIcon').classList.add('hidden');
+      document.body.classList.remove('is-playing');
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
       saveState();
     });
@@ -1381,6 +1461,32 @@
       if (current) $('nowSheet').classList.remove('hidden');
     };
     $('sheetClose').onclick = () => $('nowSheet').classList.add('hidden');
+    // Wischgesten in der Großansicht: links/rechts = Titel wechseln, nach unten = schließen
+    let sx = 0, sy = 0, st = 0;
+    const sheet = $('nowSheet');
+    sheet.addEventListener('touchstart', (e) => {
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+      st = Date.now();
+    }, { passive: true });
+    sheet.addEventListener('touchend', (e) => {
+      const dx = e.changedTouches[0].clientX - sx;
+      const dy = e.changedTouches[0].clientY - sy;
+      if (Date.now() - st > 800) return;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) {
+        const cover = $('bigCover');
+        cover.classList.remove('swipe-left', 'swipe-right');
+        void cover.offsetWidth;
+        cover.classList.add(dx < 0 ? 'swipe-left' : 'swipe-right');
+        if (dx < 0) next(true);
+        else prev();
+      } else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) {
+        sheet.classList.add('hidden');
+      }
+    }, { passive: true });
+    $('sheetPrev').onclick = prev;
+    $('sheetNext').onclick = () => next(true);
+    $('sheetPlay').onclick = togglePlay;
 
     document.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;

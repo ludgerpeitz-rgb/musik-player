@@ -125,13 +125,58 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 
 .volume svg { width: 20px; height: 20px; fill: currentColor; }
 
 /* Großansicht */
-.sheet { position: fixed; inset: 0; bottom: calc(var(--player-h) + env(safe-area-inset-bottom));
-  background: linear-gradient(var(--bg3), var(--bg)); z-index: 9; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
+.sheet { position: fixed; inset: 0; padding-bottom: calc(var(--player-h) + env(safe-area-inset-bottom)) !important;
+  background: var(--bg); z-index: 9; display: flex; flex-direction: column; overflow: hidden;
+  align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center;
+  animation: sheet-in .28s ease-out; touch-action: pan-y; isolation: isolate; }
+@keyframes sheet-in { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.sheet-bg { position: absolute; inset: -60px; background-size: cover; background-position: center;
+  filter: blur(50px) saturate(1.4) brightness(.55); transform: scale(1.1); z-index: -1;
+  transition: background-image .6s; }
+.sheet-bg::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, transparent 0%, rgba(10,11,15,.35) 55%, rgba(10,11,15,.85) 100%); }
+
 .sheet-close { position: absolute; top: calc(10px + env(safe-area-inset-top)); left: 12px; }
-.big-title { font-size: 22px; font-weight: 700; margin-top: 14px; }
-.big-artist { font-size: 17px; color: var(--accent); }
-.big-album { color: var(--muted); }
+.sheet-label { position: absolute; top: calc(20px + env(safe-area-inset-top)); left: 0; right: 0;
+  font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.7); pointer-events: none; }
+.big-text { max-width: 90%; }
+.big-title { font-size: 24px; font-weight: 800; margin-top: 8px; }
+.big-artist { font-size: 17px; color: var(--accent); font-weight: 600; transition: color .6s; }
+.big-album { color: rgba(255,255,255,.65); }
+.sheet-controls { display: flex; align-items: center; gap: 28px; margin-top: 6px; }
+.big-btn svg { width: 34px; height: 34px; }
+.big-btn { width: 56px; height: 56px; }
+.icon-btn.big-play { width: 72px; height: 72px; background: var(--fg); color: var(--bg); }
+.icon-btn.big-play svg { width: 40px; height: 40px; }
+.big-play .ic-pause { display: none; }
+.is-playing .big-play .ic-pause { display: block; }
+.is-playing .big-play .ic-play { display: none; }
+.sheet-hint { font-size: 12px; color: rgba(255,255,255,.45); }
+.cover.big { transition: transform .4s ease, box-shadow .4s; }
+.is-playing .cover.big { transform: scale(1.02); box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+.swipe-left { animation: swipe-l .35s ease; }
+.swipe-right { animation: swipe-r .35s ease; }
+@keyframes swipe-l { 0% { transform: translateX(0); } 45% { transform: translateX(-60px); opacity: .3; } 100% { transform: none; opacity: 1; } }
+@keyframes swipe-r { 0% { transform: translateX(0); } 45% { transform: translateX(60px); opacity: .3; } 100% { transform: none; opacity: 1; } }
+@media (hover: hover) { .sheet-hint { display: none; } }
+
+/* Equalizer-Balken beim laufenden Titel */
+.eq { display: none; align-items: flex-end; gap: 2px; width: 16px; height: 16px; flex: none; }
+.eq i { display: block; width: 3px; height: 30%; background: var(--accent); border-radius: 1px; }
+.row.playing .eq { display: flex; }
+.is-playing .row.playing .eq i { animation: eq 0.9s ease-in-out infinite; }
+.is-playing .row.playing .eq i:nth-child(2) { animation-duration: .7s; animation-delay: -.3s; }
+.is-playing .row.playing .eq i:nth-child(3) { animation-duration: 1.1s; animation-delay: -.6s; }
+@keyframes eq { 0%, 100% { height: 25%; } 50% { height: 100%; } }
+
+/* Farbverlauf aus dem Cover */
+body { background: radial-gradient(120% 70% at 50% -10%, var(--tint, #1d2029) 0%, var(--tint2, var(--bg)) 45%, var(--bg) 100%) fixed;
+  transition: background .8s; }
+#app { background: transparent; }
+.player { background: color-mix(in srgb, var(--tint, #1d2029) 35%, rgba(20,22,28,.94)); }
+.tab.active { background: var(--accent); color: var(--accent-fg); }
+.primary, .icon-btn.toggle.on, .link, .row.playing .row-title, .big-artist { transition: color .6s, background-color .6s; }
+@media (prefers-reduced-motion: reduce) { *, .sheet { animation: none !important; transition: none !important; } }
 
 /* Handy */
 @media (max-width: 640px) {

@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <div id="login" class="screen hidden">
@@ -90,19 +90,36 @@
     </footer>
 
     <div id="nowSheet" class="sheet hidden">
+      <div id="sheetBg" class="sheet-bg"></div>
       <button id="sheetClose" class="icon-btn sheet-close" aria-label="Schließen">
         <svg viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
       </button>
+      <div class="sheet-label">Läuft gerade</div>
       <div id="bigCover" class="cover big"></div>
-      <div id="bigTitle" class="big-title"></div>
-      <div id="bigArtist" class="big-artist"></div>
-      <div id="bigAlbum" class="big-album"></div>
+      <div class="big-text">
+        <div id="bigTitle" class="big-title"></div>
+        <div id="bigArtist" class="big-artist"></div>
+        <div id="bigAlbum" class="big-album"></div>
+      </div>
+      <div class="sheet-controls">
+        <button id="sheetPrev" class="icon-btn big-btn" aria-label="Zurück">
+          <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+        </button>
+        <button id="sheetPlay" class="icon-btn play big-play" aria-label="Abspielen/Pause">
+          <svg class="ic-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg class="ic-pause" viewBox="0 0 24 24"><path d="M6 19h4V5H6zm8-14v14h4V5z"/></svg>
+        </button>
+        <button id="sheetNext" class="icon-btn big-btn" aria-label="Weiter">
+          <svg viewBox="0 0 24 24"><path d="m6 18 8.5-6L6 6zM16 6v12h2V6z"/></svg>
+        </button>
+      </div>
+      <div class="sheet-hint">Wischen: ← → Titel wechseln · ↓ schließen</div>
     </div>
   </div>
 
   <audio id="audio" preload="auto"></audio>
-  <script src="config.js?v=7"></script>
-  <script src="id3.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="config.js?v=9"></script>
+  <script src="id3.js?v=9"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>
