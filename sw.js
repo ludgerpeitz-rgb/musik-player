@@ -1,5 +1,5 @@
 // Service Worker: hält die App-Dateien offline bereit. Musik und Google-Anfragen laufen direkt übers Netz.
-const VERSION = 'mp-shell-v6';
+const VERSION = 'mp-shell-v7';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'id3.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 

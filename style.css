@@ -48,7 +48,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .tabs { display: flex; gap: 6px; padding: 0 12px 8px; overflow-x: auto; scrollbar-width: none; }
 .tab { padding: 6px 14px; border-radius: 999px; background: var(--bg2); color: var(--muted); white-space: nowrap; }
 .tab.active { background: var(--fg); color: var(--bg); }
-.genres { display: flex; gap: 6px; padding: 0 12px 10px; overflow-x: auto; scrollbar-width: none; }
+.genres { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 10px; }
 .genres::-webkit-scrollbar, .tabs::-webkit-scrollbar { display: none; }
 .chip { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--bg3); color: var(--muted);
   white-space: nowrap; font-size: 13px; }
