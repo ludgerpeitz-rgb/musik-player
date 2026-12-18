@@ -14,6 +14,7 @@
     noCover: 'mp_nocover_v2',
     art: 'mp_art_v1',
     trackArt: 'mp_trackart_v1',
+    genre: 'mp_genre_v1',
     state: 'mp_state_v1',
   };
 
@@ -145,6 +146,55 @@
   let art = load(LS.art, {}); // albumId -> Bild-URL aus dem Netz
   let trackArt = load(LS.trackArt, {}); // fileId -> Bild-URL oder ''
   const VARIOUS = 'Verschiedene Interpreten';
+  let albumGenre = load(LS.genre, {}); // albumId -> Genre laut iTunes ('' = nichts gefunden)
+  let genreFilter = '';
+
+  // ---------- Genres ----------
+  const ID3V1 = ['Blues', 'Classic Rock', 'Country', 'Dance', 'Disco', 'Funk', 'Grunge', 'Hip-Hop', 'Jazz', 'Metal',
+    'New Age', 'Oldies', 'Other', 'Pop', 'R&B', 'Rap', 'Reggae', 'Rock', 'Techno', 'Industrial', 'Alternative', 'Ska',
+    'Death Metal', 'Pranks', 'Soundtrack', 'Euro-Techno', 'Ambient', 'Trip-Hop', 'Vocal', 'Jazz+Funk', 'Fusion',
+    'Trance', 'Classical', 'Instrumental', 'Acid', 'House', 'Game', 'Sound Clip', 'Gospel', 'Noise', 'Alternative Rock',
+    'Bass', 'Soul', 'Punk', 'Space', 'Meditative', 'Instrumental Pop', 'Instrumental Rock', 'Ethnic', 'Gothic',
+    'Darkwave', 'Techno-Industrial', 'Electronic', 'Pop-Folk', 'Eurodance', 'Dream', 'Southern Rock', 'Comedy', 'Cult',
+    'Gangsta', 'Top 40', 'Christian Rap', 'Pop/Funk', 'Jungle', 'Native American', 'Cabaret', 'New Wave', 'Psychedelic',
+    'Rave', 'Showtunes', 'Trailer', 'Lo-Fi', 'Tribal', 'Acid Punk', 'Acid Jazz', 'Polka', 'Retro', 'Musical',
+    "Rock 'n' Roll", 'Hard Rock'];
+  const GENRES = [
+    ['Weihnachten', /christmas|weihnacht|xmas|noël|noel|advent|holiday/],
+    ['Kinder', /kinder|children|kids|tabaluga/],
+    ['Klassik', /classical|klassik|opera|oper\b|orchest|symphon|baroque|barock|chant|gregorian/],
+    ['Soundtrack & Musical', /soundtrack|film|movie|musical|stage|show ?tunes|score|filmhits/],
+    ['Schlager & Volksmusik', /schlager|volksmusik|volkstüml|polka|stimmung/],
+    ['Hip-Hop & Rap', /hip.?hop|rap\b|gangsta|trip-hop/],
+    ['Dance & Electronic', /dance|electro|techno|trance|house|club|rave|edm|jungle|drum|loveparade|mayday|tunnel|dj\b|disco/],
+    ['Rock & Metal', /rock|metal|punk|grunge|alternative|indie|gothic|new wave/],
+    ['R&B & Soul', /r&b|rnb|r'n'b|soul|funk|motown|gospel/],
+    ['Jazz & Blues', /jazz|blues|swing|fusion/],
+    ['Reggae', /reggae|ska\b|dancehall/],
+    ['Entspannung & New Age', /new age|ambient|chill|lounge|celtic|entspann|meditat|easy listening|instrumental|dream|kuschel/],
+    ['Country & Folk', /country|folk|americana|bluegrass|irish/],
+    ['Deutschpop', /deutsch|german|liedermacher/],
+    ['Pop', /pop|ballad|singer|chanson|adult contemporary|oldies|vocal|top 40|charts|hits|\b[5-9]0s\b|retro|latin|world/],
+  ];
+  function rawGenre(g) {
+    g = (g || '').trim();
+    const m = g.match(/^\(?(\d{1,3})\)?$/) || g.match(/^\((\d{1,3})\)/);
+    if (m) return ID3V1[+m[1]] || '';
+    if (/^(other|sonstige|misc|unknown|genre|none)$/i.test(g)) return '';
+    return g;
+  }
+  function genreCategory(g) {
+    const s = norm(rawGenre(g));
+    if (!s) return '';
+    for (const [name, re] of GENRES) if (re.test(s)) return name;
+    return 'Sonstige';
+  }
+  function albumGenreOf(a) {
+    return a.genre || 'Ohne Genre';
+  }
+  function trackGenreOf(t) {
+    return t.genre || albumGenreOf(lib.albums[t.albumId]);
+  }
   let trackById = {};
 
   function indexLibrary() {
@@ -305,6 +355,12 @@
       else if (ar.value && ts.length > 2) a.artist = VARIOUS;
       else a.artist = ar.value || ts[0].fArtist;
       ts.forEach((t) => (t.album = a.name));
+      // Genre: Albumname (Weihnachten …) > Tags der Titel > iTunes
+      const byName = /christmas|weihnacht|xmas|advent/i.test(a.name) ? 'Weihnachten' : '';
+      ts.forEach((t) => (t.genre = byName || genreCategory((meta[t.id] || {}).genre)));
+      const tg = majority(ts.map((t) => t.genre));
+      const fromName = genreCategory(a.name + ' ' + a.artist);
+      a.genre = byName || tg.value || genreCategory(albumGenre[a.id]) || (fromName !== 'Sonstige' ? fromName : '');
     }
     lib.tracks.sort((x, y) => {
       const ax = lib.albums[x.albumId];
@@ -321,8 +377,11 @@
   let enriching = false;
   async function enrichTags() {
     if (enriching || !lib) return;
-    const todo = lib.tracks.filter((t) => !meta[t.id]);
-    if (!todo.length) return;
+    const todo = lib.tracks.filter((t) => !meta[t.id] || meta[t.id].v !== 2);
+    if (!todo.length) {
+      lookupGenres();
+      return;
+    }
     enriching = true;
     let done = 0;
     const total = todo.length;
@@ -335,11 +394,12 @@
           const size = ID3.tagSize(buf.slice(0, 10));
           const tag = ID3.parse(buf);
           const m = {};
-          ['title', 'artist', 'album', 'albumArtist'].forEach((k) => {
+          ['title', 'artist', 'album', 'albumArtist', 'genre'].forEach((k) => {
             if (tag[k]) m[k] = tag[k];
           });
           if (tag.track) m.no = parseInt(tag.track, 10) || 0;
           if (tag.pic || size > 32768) m.big = 1;
+          m.v = 2;
           meta[t.id] = m;
         } catch (e) {
           if (e instanceof NeedLogin) {
@@ -368,18 +428,47 @@
     status('Titelinfos gelesen', 2500);
     render();
     if (current) updateNowPlaying();
+    lookupGenres();
   }
 
+  // Für Alben ohne Genre-Tag das Genre bei iTunes nachschlagen (einmalig, im Hintergrund)
+  let lookingUp = false;
+  async function lookupGenres() {
+    if (lookingUp || !lib) return;
+    const todo = Object.values(lib.albums).filter((a) => !a.genre && !(a.id in albumGenre));
+    if (!todo.length) return;
+    lookingUp = true;
+    let n = 0;
+    for (const a of todo) {
+      await findAlbumArt(a);
+      n++;
+      if (n % 10 === 0 || n === todo.length) {
+        applyMeta();
+        indexLibrary();
+        renderGenreBar();
+      }
+    }
+    lookingUp = false;
+    render();
+  }
+
+  function inGenre(a) {
+    return !genreFilter || albumGenreOf(a) === genreFilter ||
+      a.tracks.some((id) => trackById[id] && trackById[id].genre === genreFilter);
+  }
+  function filteredTracks(list) {
+    return genreFilter ? list.filter((t) => trackGenreOf(t) === genreFilter) : list;
+  }
   function artistsList() {
     const map = {};
-    for (const a of Object.values(lib.albums)) {
+    for (const a of Object.values(lib.albums).filter(inGenre)) {
       if (!map[a.artist]) map[a.artist] = { name: a.artist, albums: [] };
       map[a.artist].albums.push(a.id);
     }
     return Object.values(map).sort((x, y) => x.name.localeCompare(y.name, 'de'));
   }
   function albumsSorted(ids) {
-    const list = (ids || Object.keys(lib.albums)).map((id) => lib.albums[id]);
+    const list = (ids || Object.keys(lib.albums)).map((id) => lib.albums[id]).filter(inGenre);
     return list.sort((x, y) => x.artist.localeCompare(y.artist, 'de') || x.name.localeCompare(y.name, 'de'));
   }
 
@@ -471,18 +560,36 @@
       const res = await itunes({ term: (knownArtist + ' ' + name).trim(), entity: 'album' });
       const hit = res.find((r) => artistMatches(knownArtist, r.artistName) && overlap(name, r.collectionName) >= 0.5) ||
         (knownArtist ? null : res.find((r) => overlap(name, r.collectionName) >= 0.7));
-      if (hit) return bigArt(hit.artworkUrl100);
+      if (hit) {
+        setAlbumGenre(album.id, hit.primaryGenreName);
+        return bigArt(hit.artworkUrl100);
+      }
     }
     // Rückfall: über einen Titel des Albums suchen
     for (const id of album.tracks.slice(0, 2)) {
-      const url = await findTrackArt(trackById[id]);
+      const url = await findTrackArt(trackById[id], album.id);
       if (url) return url;
     }
+    setAlbumGenre(album.id, '');
     return '';
   }
-  async function findTrackArt(t) {
+  function setAlbumGenre(albumId, g) {
+    if (albumGenre[albumId]) return;
+    albumGenre[albumId] = g || '';
+    save(LS.genre, albumGenre);
+    if (g) {
+      clearTimeout(genreTimer);
+      genreTimer = setTimeout(() => {
+        applyMeta();
+        indexLibrary();
+        renderGenreBar();
+      }, 3000);
+    }
+  }
+  let genreTimer = null;
+  async function findTrackArt(t, albumId) {
     if (!t) return '';
-    if (t.id in trackArt) return trackArt[t.id];
+    if (t.id in trackArt && !(albumId && !(albumId in albumGenre))) return trackArt[t.id];
     const m = meta[t.id] || {};
     const artist = m.artist || '';
     const title = (m.title || t.title || '').replace(/\([^)]*(mix|edit|version|remix|radio)[^)]*\)/gi, '').trim();
@@ -490,7 +597,10 @@
     if (title) {
       const res = await itunes({ term: (artist + ' ' + title).trim(), entity: 'song' });
       const hit = res.find((r) => artistMatches(artist, r.artistName) && overlap(title, r.trackName) >= 0.5);
-      if (hit) url = bigArt(hit.artworkUrl100);
+      if (hit) {
+        url = bigArt(hit.artworkUrl100);
+        if (albumId) setAlbumGenre(albumId, hit.primaryGenreName);
+      }
     }
     trackArt[t.id] = url;
     save(LS.trackArt, trackArt);
@@ -860,6 +970,7 @@
       time: audio.currentTime || 0,
       volume: audio.volume,
       tab: currentTab,
+      genre: genreFilter,
     });
   }
 
@@ -1014,7 +1125,38 @@
     $('content').scrollTop = 0;
   }
 
+  function renderGenreBar() {
+    const bar = $('genreBar');
+    if (!bar || !lib) return;
+    bar.innerHTML = '';
+    const counts = {};
+    Object.values(lib.albums).forEach((a) => {
+      const g = albumGenreOf(a);
+      counts[g] = (counts[g] || 0) + 1;
+    });
+    const names = Object.keys(counts).sort((x, y) => counts[y] - counts[x]);
+    if (names.length < 2) {
+      bar.classList.add('hidden');
+      return;
+    }
+    bar.classList.remove('hidden');
+    const chip = (label, value, n) => {
+      const b = el('button', 'chip' + (genreFilter === value ? ' active' : ''), label + (n ? ' · ' + n : ''));
+      b.onclick = () => {
+        genreFilter = genreFilter === value ? '' : value;
+        stack = stack.filter((v) => v.type !== 'artist');
+        saveState();
+        render();
+        $('content').scrollTop = 0;
+      };
+      return b;
+    };
+    bar.appendChild(chip('Alle Genres', '', 0));
+    names.forEach((g) => bar.appendChild(chip(g, g, counts[g])));
+  }
+
   function render() {
+    renderGenreBar();
     const c = $('content');
     c.innerHTML = '';
     const q = $('search').value.trim();
@@ -1036,7 +1178,7 @@
     if (view && view.type === 'artist') {
       $('viewTitle').textContent = view.name;
       const albums = albumsSorted(artistsList().find((a) => a.name === view.name).albums);
-      const ids = albums.flatMap((a) => a.tracks);
+      const ids = filteredTracks(albums.flatMap((a) => a.tracks).map((id) => trackById[id])).map((t) => t.id);
       c.appendChild(actionBar(ids));
       const grid = el('div', 'grid');
       albums.forEach((a) => grid.appendChild(albumCard(a)));
@@ -1085,9 +1227,10 @@
       c.appendChild(grid);
     } else if (currentTab === 'tracks') {
       $('viewTitle').textContent = 'Alle Titel';
-      const ids = lib.tracks.map((t) => t.id);
+      const list = filteredTracks(lib.tracks);
+      const ids = list.map((t) => t.id);
       c.appendChild(actionBar(ids));
-      lib.tracks.forEach((t) => c.appendChild(trackRow(t, () => playList(ids, t.id), { showCover: true })));
+      list.slice(0, 600).forEach((t) => c.appendChild(trackRow(t, () => playList(ids, t.id), { showCover: true })));
     } else if (currentTab === 'queue') {
       $('viewTitle').textContent = 'Warteschlange';
       if (!order.length) {
@@ -1115,7 +1258,7 @@
     const words = norm(q).split(/\s+/).filter(Boolean);
     const match = (s) => words.every((w) => s.includes(w));
     const albums = albumsSorted().filter((a) => match(norm(a.name + ' ' + a.artist)));
-    const tracks = lib.tracks.filter((t) => match(norm(displayTitle(t) + ' ' + displayArtist(t) + ' ' + t.album + ' ' + t.artist)));
+    const tracks = filteredTracks(lib.tracks).filter((t) => match(norm(displayTitle(t) + ' ' + displayArtist(t) + ' ' + t.album + ' ' + t.artist)));
     if (!albums.length && !tracks.length) {
       c.appendChild(el('p', 'empty', 'Nichts gefunden für „' + q + '“.'));
       return;
@@ -1269,6 +1412,7 @@
       $('volume').value = Math.round(s.volume * 100);
     }
     if (s.tab) currentTab = s.tab;
+    if (s.genre) genreFilter = s.genre;
     if (Array.isArray(s.queue) && s.queue.every((id) => trackById[id])) {
       queue = s.queue;
       order = s.order || queue.map((_, i) => i);

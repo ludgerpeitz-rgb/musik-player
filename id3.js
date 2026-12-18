@@ -60,8 +60,8 @@
     const idLen = ver === 2 ? 3 : 4;
     const hdrLen = ver === 2 ? 6 : 10;
     const map = ver === 2
-      ? { TT2: 'title', TP1: 'artist', TP2: 'albumArtist', TAL: 'album', TRK: 'track', PIC: 'pic' }
-      : { TIT2: 'title', TPE1: 'artist', TPE2: 'albumArtist', TALB: 'album', TRCK: 'track', APIC: 'pic' };
+      ? { TT2: 'title', TP1: 'artist', TP2: 'albumArtist', TAL: 'album', TRK: 'track', TCO: 'genre', PIC: 'pic' }
+      : { TIT2: 'title', TPE1: 'artist', TPE2: 'albumArtist', TALB: 'album', TRCK: 'track', TCON: 'genre', APIC: 'pic' };
     while (p + hdrLen <= b.length) {
       const id = String.fromCharCode.apply(null, b.subarray(p, p + idLen));
       if (!/^[A-Z0-9]+$/.test(id)) break;
