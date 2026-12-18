@@ -270,8 +270,23 @@
   }
 
   // Titel, Künstler und Alben aus den ID3-Tags übernehmen (Ordnernamen als Rückfall)
+  const VARIOUS_RE = /^(various( artists)?|varios|va|v\.a\.|diverse|verschiedene( interpreten| künstler)?|sampler|compilation)$/i;
+  const JUNK_RE = /^(kein(e)? (künstler|titel|interpret|album)|unknown( artist| album)?|unbekannt(er (künstler|interpret))?|track\s*\d*|titel\s*\d*|audiotrack\s*\d*|no (artist|title))$/i;
+  function cleanTag(v) {
+    v = (v || '').replace(/\s+/g, ' ').trim();
+    if (!v || JUNK_RE.test(v)) return '';
+    if (VARIOUS_RE.test(v)) return VARIOUS;
+    return v;
+  }
+
   function applyMeta() {
     if (!lib) return;
+    for (const m of Object.values(meta)) {
+      ['title', 'artist', 'album', 'albumArtist'].forEach((k) => {
+        if (m[k] !== undefined) m[k] = cleanTag(m[k]);
+      });
+      if (m.artist === VARIOUS) m.artist = '';
+    }
     for (const t of lib.tracks) {
       const m = meta[t.id] || {};
       t.title = m.title || t.fTitle;
