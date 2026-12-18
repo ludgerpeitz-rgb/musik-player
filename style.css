@@ -50,7 +50,16 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .tabs { display: flex; gap: 6px; padding: 0 12px 8px; overflow-x: auto; scrollbar-width: none; }
 .tab { padding: 6px 14px; border-radius: 999px; background: var(--bg2); color: var(--muted); white-space: nowrap; box-shadow: 0 1px 3px rgba(40,40,80,.08); }
 .tab.active { background: var(--fg); color: var(--bg); }
-.genres { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 10px; }
+.genres { position: fixed; z-index: 40; top: calc(56px + env(safe-area-inset-top)); right: 12px; left: 12px; max-width: 420px;
+  margin-left: auto; max-height: 65vh; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 6px; padding: 12px;
+  background: var(--bg2); border-radius: 16px; box-shadow: 0 12px 40px rgba(30,30,60,.25); }
+.genres .chip { font-size: 14px; padding: 6px 12px; }
+.genre-backdrop { position: fixed; inset: 0; z-index: 39; background: rgba(20,20,40,.25); }
+.genre-active { padding: 0 12px 8px; }
+.chip.clear::after { content: " ✕"; }
+#genreBtn { position: relative; }
+#genreBtn .dot { position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent);
+  border: 2px solid var(--bg); }
 .genres::-webkit-scrollbar, .tabs::-webkit-scrollbar { display: none; }
 .chip { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--bg3); background: rgba(255,255,255,.6); color: var(--muted);
   white-space: nowrap; font-size: 13px; }

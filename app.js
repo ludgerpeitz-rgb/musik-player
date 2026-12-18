@@ -1213,6 +1213,22 @@
     $('content').scrollTop = 0;
   }
 
+  let genreOpen = false;
+  function setGenreOpen(open) {
+    genreOpen = open;
+    $('genreBar').classList.toggle('hidden', !open);
+    $('genreBackdrop').classList.toggle('hidden', !open);
+    $('genreBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function pickGenre(value) {
+    genreFilter = genreFilter === value ? '' : value;
+    stack = stack.filter((v) => v.type !== 'artist');
+    setGenreOpen(false);
+    saveState();
+    render();
+    $('content').scrollTop = 0;
+  }
+
   function renderGenreBar() {
     const bar = $('genreBar');
     if (!bar || !lib) return;
@@ -1223,20 +1239,25 @@
       counts[g] = (counts[g] || 0) + 1;
     });
     const names = Object.keys(counts).sort((x, y) => counts[y] - counts[x]);
+    const active = $('genreActive');
+    active.innerHTML = '';
+    active.classList.toggle('hidden', !genreFilter);
+    if (genreFilter) {
+      const b = el('button', 'chip active clear', genreFilter);
+      b.setAttribute('aria-label', 'Genre-Filter ' + genreFilter + ' entfernen');
+      b.onclick = () => pickGenre(genreFilter);
+      active.appendChild(b);
+    }
+    $('genreDot').classList.toggle('hidden', !genreFilter);
     if (names.length < 2) {
-      bar.classList.add('hidden');
+      $('genreBtn').classList.add('hidden');
+      setGenreOpen(false);
       return;
     }
-    bar.classList.remove('hidden');
+    $('genreBtn').classList.remove('hidden');
     const chip = (label, value, n) => {
       const b = el('button', 'chip' + (genreFilter === value ? ' active' : ''), label + (n ? ' · ' + n : ''));
-      b.onclick = () => {
-        genreFilter = genreFilter === value ? '' : value;
-        stack = stack.filter((v) => v.type !== 'artist');
-        saveState();
-        render();
-        $('content').scrollTop = 0;
-      };
+      b.onclick = () => pickGenre(value);
       return b;
     };
     bar.appendChild(chip('Alle Genres', '', 0));
@@ -1449,6 +1470,8 @@
         saveState();
       };
     });
+    $('genreBtn').onclick = () => setGenreOpen(!genreOpen);
+    $('genreBackdrop').onclick = () => setGenreOpen(false);
     $('backBtn').onclick = () => {
       stack.pop();
       render();
@@ -1499,6 +1522,7 @@
     $('sheetPlay').onclick = togglePlay;
 
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && genreOpen) return setGenreOpen(false);
       if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
       if (e.code === 'Space') {
         e.preventDefault();
