@@ -1027,12 +1027,13 @@
   function applyTheme(h, s) {
     const root = document.documentElement.style;
     const sat = Math.max(35, Math.min(80, s));
-    root.setProperty('--accent', 'hsl(' + h + ' ' + sat + '% 62%)');
-    root.setProperty('--accent-fg', 'hsl(' + h + ' 60% 10%)');
-    root.setProperty('--tint', 'hsl(' + h + ' ' + Math.min(55, sat) + '% 20%)');
-    root.setProperty('--tint2', 'hsl(' + ((h + 40) % 360) + ' ' + Math.min(45, sat) + '% 12%)');
+    // helles, freundliches Schema: kräftiger Akzent, pastellige Hintergründe
+    root.setProperty('--accent', 'hsl(' + h + ' ' + sat + '% 40%)');
+    root.setProperty('--accent-fg', '#ffffff');
+    root.setProperty('--tint', 'hsl(' + h + ' ' + Math.min(75, sat + 10) + '% 88%)');
+    root.setProperty('--tint2', 'hsl(' + ((h + 40) % 360) + ' ' + Math.min(70, sat) + '% 94%)');
     const meta = document.querySelector('meta[name=theme-color]');
-    if (meta) meta.setAttribute('content', 'hsl(' + h + ' ' + Math.min(55, sat) + '% 16%)');
+    if (meta) meta.setAttribute('content', 'hsl(' + h + ' ' + Math.min(75, sat + 10) + '% 88%)');
   }
   let themeFor = '';
   function updateTheme(t) {
