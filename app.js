@@ -414,7 +414,7 @@
         }
       }
     };
-    await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+    await Promise.all([worker(), worker(), worker(), worker(), worker(), worker(), worker(), worker()]);
     save(LS.meta, meta);
     enriching = false;
     applyMeta();
@@ -664,6 +664,11 @@
   function setCover(albumId, blob, transient) {
     const url = !blob ? null : typeof blob === 'string' ? blob : URL.createObjectURL(blob);
     if (!transient || url) coverUrls[albumId] = url;
+    // Noch nichts gespielt: Farben vom ersten geladenen Cover nehmen
+    if (url && !current && !idleThemed) {
+      idleThemed = true;
+      themeFromUrl(url, '', () => !current);
+    }
     (coverWaiters[albumId] || []).forEach((fn) => fn(url));
     delete coverWaiters[albumId];
     if (current && lib.albums[current.albumId] && current.albumId === albumId) updateNowPlaying();
@@ -1037,17 +1042,21 @@
     themeFor = key;
     const bg = $('sheetBg');
     bg.style.backgroundImage = url ? 'url("' + url + '")' : '';
+    themeFromUrl(url, t.artist, () => themeFor === key);
+  }
+  function themeFromUrl(url, label, stillValid) {
     if (!url) {
-      applyTheme(hashHue(t.artist), 45);
+      applyTheme(hashHue(label || ''), 45);
       return;
     }
     coverColor(url).then((rgb) => {
-      if (themeFor !== key) return;
-      if (!rgb) return applyTheme(hashHue(t.artist), 45);
+      if (stillValid && !stillValid()) return;
+      if (!rgb) return applyTheme(hashHue(label || ''), 45);
       const [h, s, l] = rgbToHsl(rgb[0], rgb[1], rgb[2]);
       applyTheme(Math.round(h), s < 8 || l < 6 ? 10 : s);
     });
   }
+  let idleThemed = false;
 
   function updateNowPlaying() {
     const t = current;
