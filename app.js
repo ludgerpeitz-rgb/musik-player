@@ -10,8 +10,10 @@
   const LS = {
     token: 'mp_token',
     lib: 'mp_library_v1',
-    meta: 'mp_meta_v1',
-    noCover: 'mp_nocover_v1',
+    meta: 'mp_meta_v2',
+    noCover: 'mp_nocover_v2',
+    art: 'mp_art_v1',
+    trackArt: 'mp_trackart_v1',
     state: 'mp_state_v1',
   };
 
@@ -138,8 +140,11 @@
 
   // ---------- Bibliothek ----------
   let lib = load(LS.lib, null); // { scanned, tracks: [...], albums: {...} }
-  let meta = load(LS.meta, {}); // fileId -> { title, artist, album }
+  let meta = load(LS.meta, {}); // fileId -> { title, artist, album, albumArtist, no, big }
   let noCover = load(LS.noCover, {}); // albumId -> true
+  let art = load(LS.art, {}); // albumId -> Bild-URL aus dem Netz
+  let trackArt = load(LS.trackArt, {}); // fileId -> Bild-URL oder ''
+  const VARIOUS = 'Verschiedene Interpreten';
   let trackById = {};
 
   function indexLibrary() {
@@ -204,7 +209,7 @@
     for (const f of audioFiles) {
       const folder = folders[f.parent] || { name: 'Unbekannt', parent: null };
       const grand = folders[folder.parent];
-      const isTop = !grand || folder.parent === CFG.ROOT_FOLDER_ID;
+      const isTop = !grand || folder.parent === CFG.ROOT_FOLDER_ID || grand.parent === CFG.ROOT_FOLDER_ID;
       const albumName = folder.name || 'Unbekannt';
       const artistName = isTop ? albumName : grand.name;
       if (!albums[f.parent]) {
@@ -218,6 +223,10 @@
         album: albumName,
         albumId: f.parent,
         artist: artistName,
+        fTitle: fn.title,
+        fNo: fn.no,
+        fAlbum: albumName,
+        fArtist: artistName,
         size: Number(f.size || 0),
       });
     }
@@ -233,16 +242,117 @@
       a.title.localeCompare(b.title, 'de'));
     tracks.forEach((t) => albums[t.albumId].tracks.push(t.id));
     lib = { scanned: Date.now(), tracks, albums };
-    save(LS.lib, lib);
+    applyMeta();
     indexLibrary();
     status(tracks.length + ' Titel in ' + Object.keys(albums).length + ' Alben gefunden', 3000);
   }
 
   function displayTitle(t) {
-    return (meta[t.id] && meta[t.id].title) || t.title;
+    return t.title;
   }
   function displayArtist(t) {
-    return (meta[t.id] && meta[t.id].artist) || t.artist;
+    return t.artist;
+  }
+
+  function majority(list) {
+    const c = {};
+    let best = null;
+    let n = 0;
+    for (const v of list) {
+      if (!v) continue;
+      c[v] = (c[v] || 0) + 1;
+      if (c[v] > n) {
+        n = c[v];
+        best = v;
+      }
+    }
+    return { value: best, count: n };
+  }
+
+  // Titel, Künstler und Alben aus den ID3-Tags übernehmen (Ordnernamen als Rückfall)
+  function applyMeta() {
+    if (!lib) return;
+    for (const t of lib.tracks) {
+      const m = meta[t.id] || {};
+      t.title = m.title || t.fTitle;
+      t.artist = m.artist || t.fArtist;
+      t.no = m.no || t.fNo;
+    }
+    for (const a of Object.values(lib.albums)) {
+      const ts = lib.tracks.filter((t) => t.albumId === a.id);
+      const ms = ts.map((t) => meta[t.id] || {});
+      const albumName = majority(ms.map((m) => m.album));
+      a.name = albumName.value || ts[0].fAlbum;
+      const aa = majority(ms.map((m) => m.albumArtist));
+      const ar = majority(ms.map((m) => m.artist));
+      if (aa.value && aa.count >= ts.length / 2) a.artist = aa.value;
+      else if (ar.value && ar.count >= ts.length * 0.7) a.artist = ar.value;
+      else if (ar.value && ts.length > 2) a.artist = VARIOUS;
+      else a.artist = ar.value || ts[0].fArtist;
+      ts.forEach((t) => (t.album = a.name));
+    }
+    lib.tracks.sort((x, y) => {
+      const ax = lib.albums[x.albumId];
+      const ay = lib.albums[y.albumId];
+      return ax.artist.localeCompare(ay.artist, 'de') || ax.name.localeCompare(ay.name, 'de') ||
+        x.albumId.localeCompare(y.albumId) || x.no - y.no || x.title.localeCompare(y.title, 'de');
+    });
+    Object.values(lib.albums).forEach((a) => (a.tracks = []));
+    lib.tracks.forEach((t) => lib.albums[t.albumId].tracks.push(t.id));
+    save(LS.lib, lib);
+  }
+
+  // ID3-Tags aller Titel im Hintergrund lesen (nur einmal, danach gemerkt)
+  let enriching = false;
+  async function enrichTags() {
+    if (enriching || !lib) return;
+    const todo = lib.tracks.filter((t) => !meta[t.id]);
+    if (!todo.length) return;
+    enriching = true;
+    let done = 0;
+    const total = todo.length;
+    const worker = async () => {
+      while (todo.length) {
+        const t = todo.shift();
+        try {
+          const res = await driveFetch(mediaUrl(t.id), { headers: { Range: 'bytes=0-32767' } });
+          const buf = await res.arrayBuffer();
+          const size = ID3.tagSize(buf.slice(0, 10));
+          const tag = ID3.parse(buf);
+          const m = {};
+          ['title', 'artist', 'album', 'albumArtist'].forEach((k) => {
+            if (tag[k]) m[k] = tag[k];
+          });
+          if (tag.track) m.no = parseInt(tag.track, 10) || 0;
+          if (tag.pic || size > 32768) m.big = 1;
+          meta[t.id] = m;
+        } catch (e) {
+          if (e instanceof NeedLogin) {
+            todo.length = 0;
+            showLoginBanner();
+          }
+        }
+        done++;
+        if (done % 25 === 0) {
+          status('Titelinfos werden gelesen … ' + done + ' / ' + total);
+          save(LS.meta, meta);
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+    save(LS.meta, meta);
+    enriching = false;
+    applyMeta();
+    indexLibrary();
+    // Cover neu suchen, weil Künstler/Album jetzt genauer sind
+    noCover = {};
+    save(LS.noCover, noCover);
+    Object.keys(coverUrls).forEach((k) => {
+      if (!coverUrls[k]) delete coverUrls[k];
+    });
+    status('Titelinfos gelesen', 2500);
+    render();
+    if (current) updateNowPlaying();
   }
 
   function artistsList() {
@@ -286,7 +396,94 @@
     return ID3.parse(buf);
   }
 
+  // ---------- Cover aus dem Netz (iTunes-Suche, ohne Schlüssel) ----------
+  const itunesQueue = [];
+  let itunesBusy = false;
+  let itunesPauseUntil = 0;
+  function itunes(params) {
+    return new Promise((resolve) => {
+      itunesQueue.push({ params, resolve });
+      pumpItunes();
+    });
+  }
+  async function pumpItunes() {
+    if (itunesBusy || !itunesQueue.length) return;
+    itunesBusy = true;
+    const job = itunesQueue.shift();
+    const wait = Math.max(0, itunesPauseUntil - Date.now());
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    let results = [];
+    try {
+      const p = new URLSearchParams(Object.assign({ country: 'de', limit: '8' }, job.params));
+      const res = await fetch('https://itunes.apple.com/search?' + p.toString());
+      if (res.status === 403 || res.status === 429) itunesPauseUntil = Date.now() + 60000;
+      else results = (await res.json()).results || [];
+    } catch (e) { /* offline o. ä. */ }
+    itunesPauseUntil = Math.max(itunesPauseUntil, Date.now() + 2500);
+    job.resolve(results);
+    itunesBusy = false;
+    pumpItunes();
+  }
+  function bigArt(url) {
+    return url ? url.replace(/\/\d+x\d+bb\./, '/600x600bb.') : '';
+  }
+  function cleanAlbum(s) {
+    return (s || '')
+      .replace(/\((?:[^)]*(?:cd|disc|maxi|single|promo|bonus|\d{4})[^)]*)\)/gi, ' ')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/[-–_,]?\s*\b(cd|disc|disk)\s*\d+\b/gi, ' ')
+      .replace(/\s+/g, ' ').trim();
+  }
+  function words(s) {
+    return norm(s).replace(/[^a-z0-9äöüß ]/g, ' ').split(/\s+/).filter((w) => w.length > 1);
+  }
+  function overlap(a, b) {
+    const wa = words(a);
+    const wb = new Set(words(b));
+    if (!wa.length) return 0;
+    return wa.filter((w) => wb.has(w)).length / wa.length;
+  }
+  function artistMatches(want, got) {
+    if (!want) return true;
+    const a = norm(want);
+    const b = norm(got);
+    return a.includes(b) || b.includes(a) || overlap(want, got) >= 0.5;
+  }
+  async function findAlbumArt(album) {
+    const name = cleanAlbum(album.name);
+    const knownArtist = album.artist !== VARIOUS ? album.artist : '';
+    if (name) {
+      const res = await itunes({ term: (knownArtist + ' ' + name).trim(), entity: 'album' });
+      const hit = res.find((r) => artistMatches(knownArtist, r.artistName) && overlap(name, r.collectionName) >= 0.5) ||
+        (knownArtist ? null : res.find((r) => overlap(name, r.collectionName) >= 0.7));
+      if (hit) return bigArt(hit.artworkUrl100);
+    }
+    // Rückfall: über einen Titel des Albums suchen
+    for (const id of album.tracks.slice(0, 2)) {
+      const url = await findTrackArt(trackById[id]);
+      if (url) return url;
+    }
+    return '';
+  }
+  async function findTrackArt(t) {
+    if (!t) return '';
+    if (t.id in trackArt) return trackArt[t.id];
+    const m = meta[t.id] || {};
+    const artist = m.artist || '';
+    const title = (m.title || t.title || '').replace(/\([^)]*(mix|edit|version|remix|radio)[^)]*\)/gi, '').trim();
+    let url = '';
+    if (title) {
+      const res = await itunes({ term: (artist + ' ' + title).trim(), entity: 'song' });
+      const hit = res.find((r) => artistMatches(artist, r.artistName) && overlap(title, r.trackName) >= 0.5);
+      if (hit) url = bigArt(hit.artworkUrl100);
+    }
+    trackArt[t.id] = url;
+    save(LS.trackArt, trackArt);
+    return url;
+  }
+
   async function fetchCover(albumId) {
+    if (art[albumId]) return art[albumId];
     const cache = await openCoverCache();
     const key = 'https://cover.musik.local/' + albumId;
     if (cache) {
@@ -299,18 +496,27 @@
     if (album.cover) {
       const res = await driveFetch(mediaUrl(album.cover));
       blob = await res.blob();
-    } else if (album.tracks.length) {
-      const tag = await readId3Head(album.tracks[0]);
-      blob = tag.pic || null;
+    } else {
+      const withPic = album.tracks.find((id) => meta[id] && meta[id].big);
+      if (withPic) {
+        const tag = await readId3Head(withPic);
+        blob = tag.pic || null;
+      }
     }
     if (blob && cache) {
       await cache.put(key, new Response(blob, { headers: { 'Content-Type': blob.type || 'image/jpeg' } }));
     }
-    if (!blob) {
-      noCover[albumId] = true;
-      save(LS.noCover, noCover);
+    if (blob) return blob;
+    if (enriching) return null; // erst nach dem Tag-Lesen online suchen
+    const url = await findAlbumArt(album);
+    if (url) {
+      art[albumId] = url;
+      save(LS.art, art);
+      return url;
     }
-    return blob;
+    noCover[albumId] = true;
+    save(LS.noCover, noCover);
+    return null;
   }
 
   function pumpCovers() {
@@ -318,7 +524,7 @@
       const albumId = coverQueue.shift();
       coverActive++;
       fetchCover(albumId)
-        .then((blob) => setCover(albumId, blob))
+        .then((blob) => setCover(albumId, blob, !blob && enriching))
         .catch((e) => {
           if (e instanceof NeedLogin) showLoginBanner();
           setCover(albumId, null, true);
@@ -331,7 +537,7 @@
   }
 
   function setCover(albumId, blob, transient) {
-    const url = blob ? URL.createObjectURL(blob) : null;
+    const url = !blob ? null : typeof blob === 'string' ? blob : URL.createObjectURL(blob);
     if (!transient || url) coverUrls[albumId] = url;
     (coverWaiters[albumId] || []).forEach((fn) => fn(url));
     delete coverWaiters[albumId];
@@ -387,13 +593,17 @@
     });
   }
 
-  function paintCover(div, albumId, label) {
+  function paintCover(div, albumId, label, overrideUrl) {
     div.style.backgroundImage = '';
     div.classList.remove('has-img');
     div.innerHTML = '';
     div.style.setProperty('--hue', hashHue(label || ''));
     div.appendChild(el('span', 'cover-initials', initials(label)));
-    if (albumId) {
+    if (overrideUrl) {
+      div.dataset.album = '';
+      div.style.backgroundImage = 'url("' + overrideUrl + '")';
+      div.classList.add('has-img');
+    } else if (albumId) {
       div.dataset.album = albumId;
       loadCoverInto(div, albumId);
     }
@@ -525,12 +735,17 @@
       const size = ID3.tagSize(head);
       if (!size) return;
       const tag = ID3.parse(await blob.slice(0, Math.min(size, blob.size)).arrayBuffer());
-      const m = {};
-      if (tag.title) m.title = tag.title;
-      if (tag.artist) m.artist = tag.artist;
-      if (Object.keys(m).length) {
+      if (!meta[t.id]) {
+        const m = {};
+        ['title', 'artist', 'album', 'albumArtist'].forEach((k) => {
+          if (tag[k]) m[k] = tag[k];
+        });
+        if (tag.track) m.no = parseInt(tag.track, 10) || 0;
+        if (tag.pic) m.big = 1;
         meta[t.id] = m;
         save(LS.meta, meta);
+        if (m.title) t.title = m.title;
+        if (m.artist) t.artist = m.artist;
       }
       if (tag.pic && !coverUrls[t.albumId]) {
         const cache = await openCoverCache();
@@ -642,16 +857,24 @@
     $('bigArtist').textContent = t ? displayArtist(t) : '';
     $('bigAlbum').textContent = t ? t.album : '';
     if (t) {
-      paintCover($('nowCover'), t.albumId, t.artist);
-      paintCover($('bigCover'), t.albumId, t.artist);
+      const ta = trackArt[t.id];
+      paintCover($('nowCover'), t.albumId, t.artist, ta);
+      paintCover($('bigCover'), t.albumId, t.artist, ta);
       document.title = displayTitle(t) + ' – ' + displayArtist(t);
+      const album = lib.albums[t.albumId];
+      // Bei Samplern oder fehlendem Albumcover: Bild zum einzelnen Titel suchen
+      if (!(t.id in trackArt) && album && (album.artist === VARIOUS || noCover[t.albumId])) {
+        findTrackArt(t).then((url) => {
+          if (url && current && current.id === t.id) updateNowPlaying();
+        });
+      }
     }
     updateMediaSession();
   }
 
   function updateMediaSession() {
     if (!('mediaSession' in navigator) || !current) return;
-    const art = coverUrls[current.albumId];
+    const art = trackArt[current.id] || coverUrls[current.albumId];
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: displayTitle(current),
@@ -991,6 +1214,7 @@
       try {
         await scanLibrary();
         render();
+        enrichTags();
       } catch (e) {
         handleError(e);
       }
@@ -1070,6 +1294,8 @@
     }
 
     $('app').classList.remove('hidden');
+    if (lib && lib.tracks.length && !('fTitle' in lib.tracks[0])) lib = null; // altes Format neu einlesen
+    if (lib) applyMeta();
     indexLibrary();
     restoreState();
     render();
@@ -1079,6 +1305,7 @@
         restoreState();
         render();
       }
+      enrichTags();
       if (current) {
         // Letzten Titel bereitlegen, aber nicht automatisch starten
         $('playBtn').onclick = () => {
