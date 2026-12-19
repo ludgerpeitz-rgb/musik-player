@@ -55,7 +55,11 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   background: var(--bg2); border-radius: 16px; box-shadow: 0 12px 40px rgba(30,30,60,.25); }
 .genres .chip { font-size: 14px; padding: 6px 12px; }
 .genre-backdrop { position: fixed; inset: 0; z-index: 39; background: rgba(20,20,40,.25); }
-.genre-active { padding: 0 12px 8px; }
+.genre-active { padding: 0 12px 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.genre-row { display: inline-flex; align-items: center; gap: 2px; }
+.genre-shuffle { width: 30px; height: 30px; border-radius: 50%; background: var(--tint); color: var(--accent); font-size: 15px; font-weight: 700; }
+.genre-hint { width: 100%; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.chip.shuffle-chip { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .chip.clear::after { content: " ✕"; }
 #genreBtn { position: relative; }
 #genreBtn .dot { position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent);
