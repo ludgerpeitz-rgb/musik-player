@@ -851,7 +851,8 @@
           blocked = true;
         }
       }
-      status(blocked ? 'Tippe ▶, um die Wiedergabe zu starten' : '', blocked ? 5000 : undefined);
+      status('');
+      if (blocked) showTapToPlay();
       saveState();
       readTags(t, blob);
       prefetchNext();
@@ -1564,6 +1565,20 @@
     }, 15000);
   }
 
+  // Blockiert der Browser den Autostart (z. B. Start per Widget-Link), reicht ein Tipp auf den großen Knopf.
+  function showTapToPlay() {
+    const o = $('tapPlay');
+    $('tapPlayTitle').textContent = current ? displayTitle(current) : '';
+    o.classList.remove('hidden');
+    const go = () => {
+      o.classList.add('hidden');
+      audio.play().catch(() => {});
+    };
+    $('tapPlayBtn').onclick = go;
+    o.onclick = (e) => { if (e.target === o) go(); };
+  }
+  audio.addEventListener('play', () => $('tapPlay').classList.add('hidden'));
+
   // ---------- Startbefehle (Android-Widget, App-Verknüpfungen) ----------
   // ?play=shuffle[&genre=…] mischt alle Titel bzw. ein Genre, ?play=resume spielt weiter.
   // Der Befehl wartet in sessionStorage, damit er auch eine Neuanmeldung übersteht.
@@ -1595,7 +1610,7 @@
     if (cmd.play === 'resume' && current && pos >= 0) {
       if (!audio.paused) return;
       unlockAudio();
-      if (audio.src && audio.src.startsWith('blob:')) audio.play().catch(() => status('Tippe ▶, um die Wiedergabe zu starten', 5000));
+      if (audio.src && audio.src.startsWith('blob:')) audio.play().catch(showTapToPlay);
       else playAt(pos, restoreTime, true);
       restoreTime = 0;
       return;
