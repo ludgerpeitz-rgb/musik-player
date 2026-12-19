@@ -842,14 +842,16 @@
           try { audio.currentTime = startTime; } catch (e) { /* egal */ }
         });
       }
+      let blocked = false;
       if (autoplay !== false) {
         try {
           await audio.play();
         } catch (e) {
           // Autoplay blockiert: Nutzer muss Play drücken
+          blocked = true;
         }
       }
-      status('');
+      status(blocked ? 'Tippe ▶, um die Wiedergabe zu starten' : '', blocked ? 5000 : undefined);
       saveState();
       readTags(t, blob);
       prefetchNext();
@@ -1562,6 +1564,58 @@
     }, 15000);
   }
 
+  // ---------- Startbefehle (Android-Widget, App-Verknüpfungen) ----------
+  // ?play=shuffle[&genre=…] mischt alle Titel bzw. ein Genre, ?play=resume spielt weiter.
+  // Der Befehl wartet in sessionStorage, damit er auch eine Neuanmeldung übersteht.
+  const PENDING = 'mp_pending_play';
+  const startURL = location.href;
+  function readLaunch(href) {
+    let q;
+    try { q = new URL(href).searchParams; } catch (e) { return null; }
+    const play = q.get('play');
+    if (play !== 'shuffle' && play !== 'resume') return null;
+    return { play, genre: (q.get('genre') || '').slice(0, 60) };
+  }
+  function takeLaunch() {
+    const cmd = readLaunch(location.href);
+    if (!cmd) return;
+    sessionStorage.setItem(PENDING, JSON.stringify(cmd));
+    history.replaceState(null, '', redirectUri + location.hash);
+  }
+  function runPending() {
+    let cmd = null;
+    try { cmd = JSON.parse(sessionStorage.getItem(PENDING) || 'null'); } catch (e) { /* kaputt */ }
+    sessionStorage.removeItem(PENDING);
+    if (cmd) runLaunch(cmd);
+  }
+  function runLaunch(cmd) {
+    if (!lib || !lib.tracks.length) return;
+    $('playBtn').onclick = togglePlay;
+    $('nowSheet').classList.add('hidden');
+    if (cmd.play === 'resume' && current && pos >= 0) {
+      if (!audio.paused) return;
+      unlockAudio();
+      if (audio.src && audio.src.startsWith('blob:')) audio.play().catch(() => status('Tippe ▶, um die Wiedergabe zu starten', 5000));
+      else playAt(pos, restoreTime, true);
+      restoreTime = 0;
+      return;
+    }
+    restoreTime = 0;
+    const g = cmd.genre && lib.tracks.some((t) => trackGenreOf(t) === cmd.genre) ? cmd.genre : '';
+    shuffleGenre(g);
+    if (cmd.genre && !g) status('Keine Titel in „' + cmd.genre + '“, spiele alle Genres', 4000);
+  }
+  function listenForLaunches() {
+    if (!('launchQueue' in window)) return;
+    window.launchQueue.setConsumer((params) => {
+      if (!params.targetURL || params.targetURL === startURL) return;
+      const cmd = readLaunch(params.targetURL);
+      if (!cmd) return;
+      if (lib && lib.tracks.length && tokenValid()) runLaunch(cmd);
+      else sessionStorage.setItem(PENDING, JSON.stringify(cmd));
+    });
+  }
+
   // ---------- Start ----------
   function restoreState() {
     const s = load(LS.state, null);
@@ -1593,9 +1647,11 @@
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
+    takeLaunch();
     const err = handleRedirect();
     bindEvents();
     setupMediaSession();
+    listenForLaunches();
 
     if (!CFG.CLIENT_ID || CFG.CLIENT_ID.startsWith('HIER_')) {
       $('login').classList.remove('hidden');
@@ -1634,6 +1690,7 @@
           playAt(pos, restoreTime, true);
         };
       }
+      runPending();
     } catch (e) {
       handleError(e);
     }
