@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
   <div id="login" class="screen hidden">
@@ -87,6 +87,9 @@
             <svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg>
             <span id="repeatOne" class="badge hidden">1</span>
           </button>
+          <button id="outputBtn" class="icon-btn toggle" aria-label="Wiedergabe auf anderem Lautsprecher" title="Lautsprecher und Boxen" aria-expanded="false">
+            <svg viewBox="0 0 24 24"><path d="M17 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-5 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm0 16a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>
+          </button>
         </div>
         <div class="volume">
           <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
@@ -94,6 +97,9 @@
         </div>
       </div>
     </footer>
+
+    <div id="outputBackdrop" class="out-backdrop hidden"></div>
+    <div id="outputPanel" class="out-panel hidden" role="dialog" aria-label="Wiedergabe auf anderem Lautsprecher"></div>
 
     <div id="nowSheet" class="sheet hidden">
       <div id="sheetBg" class="sheet-bg"></div>
@@ -123,9 +129,10 @@
     </div>
   </div>
 
-  <audio id="audio" preload="auto"></audio>
-  <script src="config.js?v=14"></script>
-  <script src="id3.js?v=14"></script>
-  <script src="app.js?v=14"></script>
+  <audio id="audio" preload="auto" x-webkit-airplay="allow"></audio>
+  <script src="config.js?v=15"></script>
+  <script src="id3.js?v=15"></script>
+  <script src="app.js?v=15"></script>
+  <script src="output.js?v=15"></script>
 </body>
 </html>
