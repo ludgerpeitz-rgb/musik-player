@@ -1229,6 +1229,16 @@
     $('content').scrollTop = 0;
   }
 
+  // Alle Titel eines Genres in zufälliger Reihenfolge abspielen
+  function shuffleGenre(g) {
+    if (!lib) return;
+    const ids = lib.tracks.filter((t) => !g || trackGenreOf(t) === g).map((t) => t.id);
+    if (!ids.length) return status('Keine Titel in ' + g, 2500);
+    setGenreOpen(false);
+    playList(ids, null, true);
+    status('Zufallswiedergabe: ' + (g || 'Alle Genres') + ' (' + ids.length + ' Titel)', 2500);
+  }
+
   function renderGenreBar() {
     const bar = $('genreBar');
     if (!bar || !lib) return;
@@ -1247,6 +1257,9 @@
       b.setAttribute('aria-label', 'Genre-Filter ' + genreFilter + ' entfernen');
       b.onclick = () => pickGenre(genreFilter);
       active.appendChild(b);
+      const sh = el('button', 'chip shuffle-chip', '⤮ Zufällig spielen');
+      sh.onclick = () => shuffleGenre(genreFilter);
+      active.appendChild(sh);
     }
     $('genreDot').classList.toggle('hidden', !genreFilter);
     if (names.length < 2) {
@@ -1256,10 +1269,18 @@
     }
     $('genreBtn').classList.remove('hidden');
     const chip = (label, value, n) => {
+      const row = el('div', 'genre-row');
       const b = el('button', 'chip' + (genreFilter === value ? ' active' : ''), label + (n ? ' · ' + n : ''));
       b.onclick = () => pickGenre(value);
-      return b;
+      const sh = el('button', 'genre-shuffle', '⤮');
+      sh.title = (value || 'Alle Genres') + ' zufällig abspielen';
+      sh.setAttribute('aria-label', sh.title);
+      sh.onclick = () => shuffleGenre(value);
+      row.appendChild(b);
+      row.appendChild(sh);
+      return row;
     };
+    bar.appendChild(el('div', 'genre-hint', 'Genre antippen zum Filtern, ⤮ für Zufallswiedergabe'));
     bar.appendChild(chip('Alle Genres', '', 0));
     names.forEach((g) => bar.appendChild(chip(g, g, counts[g])));
   }
