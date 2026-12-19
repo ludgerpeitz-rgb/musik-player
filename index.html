@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
   <div id="login" class="screen hidden">
@@ -54,6 +54,11 @@
 
     <main id="content"></main>
     <div id="status" class="status hidden"></div>
+    <div id="tapPlay" class="tap-play hidden">
+      <button id="tapPlayBtn" class="tap-play-btn" aria-label="Abspielen">▶</button>
+      <div class="tap-play-text">Tippen zum Abspielen</div>
+      <div id="tapPlayTitle" class="tap-play-title"></div>
+    </div>
 
     <footer id="player" class="player">
       <div class="progress-row">
@@ -130,9 +135,9 @@
   </div>
 
   <audio id="audio" preload="auto" x-webkit-airplay="allow"></audio>
-  <script src="config.js?v=16"></script>
-  <script src="id3.js?v=16"></script>
-  <script src="app.js?v=16"></script>
-  <script src="output.js?v=16"></script>
+  <script src="config.js?v=17"></script>
+  <script src="id3.js?v=17"></script>
+  <script src="app.js?v=17"></script>
+  <script src="output.js?v=17"></script>
 </body>
 </html>
