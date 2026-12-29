@@ -2,6 +2,14 @@
 (function () {
   'use strict';
 
+  // Stille Neuanmeldung: Google leitet das unsichtbare Fenster hierher zurück. Nur das Ergebnis weitergeben.
+  if (window !== window.parent) {
+    if (/(access_token|error)=/.test(location.hash)) {
+      window.parent.postMessage({ mpAuth: location.hash.slice(1) }, location.origin);
+    }
+    return;
+  }
+
   const CFG = window.MP_CONFIG;
   const SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
   const API = 'https://www.googleapis.com/drive/v3';
@@ -16,6 +24,7 @@
     trackArt: 'mp_trackart_v1',
     genre: 'mp_genre_v1',
     state: 'mp_state_v1',
+    hint: 'mp_login_hint_v1',
   };
 
   const $ = (id) => document.getElementById(id);
@@ -78,10 +87,7 @@
   function tokenValid() {
     return token && token.exp > Date.now() + 60 * 1000;
   }
-  function login(silent) {
-    saveState();
-    const nonce = Math.random().toString(36).slice(2);
-    sessionStorage.setItem('mp_oauth_state', nonce);
+  function authUrl(nonce, silent) {
     const p = new URLSearchParams({
       client_id: CFG.CLIENT_ID,
       redirect_uri: redirectUri,
@@ -90,8 +96,65 @@
       include_granted_scopes: 'true',
       state: nonce,
     });
-    if (silent) p.set('prompt', 'none');
-    location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + p.toString();
+    if (silent) {
+      p.set('prompt', 'none');
+      const hint = load(LS.hint, '');
+      if (hint) p.set('login_hint', hint);
+    }
+    return 'https://accounts.google.com/o/oauth2/v2/auth?' + p.toString();
+  }
+  function login(silent) {
+    saveState();
+    const nonce = Math.random().toString(36).slice(2);
+    sessionStorage.setItem('mp_oauth_state', nonce);
+    // Blieb die Musik wegen der Anmeldung stehen, danach gleich weiterspielen
+    if (waitingForLogin) sessionStorage.setItem(PENDING, JSON.stringify({ play: 'resume' }));
+    location.href = authUrl(nonce, silent);
+  }
+  function setToken(h) {
+    token = { value: h.get('access_token'), exp: Date.now() + Number(h.get('expires_in') || 3600) * 1000 };
+    save(LS.token, token);
+  }
+
+  // Zugang im Hintergrund verlängern, ohne die Seite zu verlassen (sonst stoppt die Musik nach etwa einer Stunde)
+  let renewing = null;
+  let renewBlockedUntil = 0;
+  function renewToken() {
+    if (renewing) return renewing;
+    if (Date.now() < renewBlockedUntil) return Promise.resolve(false);
+    renewing = new Promise((resolve) => {
+      const nonce = Math.random().toString(36).slice(2);
+      const frame = document.createElement('iframe');
+      frame.style.display = 'none';
+      const finish = (ok) => {
+        clearTimeout(timer);
+        window.removeEventListener('message', onMessage);
+        frame.remove();
+        renewing = null;
+        renewBlockedUntil = ok ? 0 : Date.now() + 5 * 60 * 1000;
+        resolve(ok);
+      };
+      const onMessage = (e) => {
+        if (e.origin !== location.origin || e.source !== frame.contentWindow || !e.data || !e.data.mpAuth) return;
+        const h = new URLSearchParams(e.data.mpAuth);
+        const ok = h.get('state') === nonce && !!h.get('access_token');
+        if (ok) setToken(h);
+        finish(ok);
+      };
+      const timer = setTimeout(() => finish(false), 10000);
+      window.addEventListener('message', onMessage);
+      frame.src = authUrl(nonce, true);
+      document.body.appendChild(frame);
+    });
+    return renewing;
+  }
+  // Konto merken, damit Google bei mehreren angemeldeten Konten nicht nachfragen muss
+  async function rememberAccount() {
+    if (load(LS.hint, '')) return;
+    try {
+      const d = await (await driveFetch(API + '/about?fields=user(emailAddress)')).json();
+      if (d.user && d.user.emailAddress) save(LS.hint, d.user.emailAddress);
+    } catch (e) { /* nur eine Hilfe */ }
   }
   function handleRedirect() {
     if (!location.hash || location.hash.length < 2) return null;
@@ -102,24 +165,31 @@
     sessionStorage.removeItem('mp_oauth_state');
     if (h.get('error')) return h.get('error');
     if (expected && h.get('state') !== expected) return 'state_mismatch';
-    token = { value: h.get('access_token'), exp: Date.now() + Number(h.get('expires_in') || 3600) * 1000 };
-    save(LS.token, token);
+    setToken(h);
     return null;
   }
 
   class NeedLogin extends Error {}
 
-  async function driveFetch(url, opts) {
-    if (!tokenValid()) throw new NeedLogin();
+  async function driveFetch(url, opts, retried) {
+    if (!tokenValid() && !(await renewToken())) throw new NeedLogin();
+    const used = token.value;
     opts = opts || {};
-    const headers = Object.assign({ Authorization: 'Bearer ' + token.value }, opts.headers || {});
+    const headers = Object.assign({ Authorization: 'Bearer ' + used }, opts.headers || {});
     const res = await fetch(url, Object.assign({}, opts, { headers }));
     if (res.status === 401) {
-      token = null;
-      localStorage.removeItem(LS.token);
+      if (token && token.value === used) {
+        token = null;
+        localStorage.removeItem(LS.token);
+      }
+      if (!retried) return driveFetch(url, opts, true);
       throw new NeedLogin();
     }
-    if (!res.ok && res.status !== 206) throw new Error('Drive-Fehler ' + res.status);
+    if (!res.ok && res.status !== 206) {
+      const err = new Error('Drive-Fehler ' + res.status);
+      err.gone = res.status === 404;
+      throw err;
+    }
     return res;
   }
   function mediaUrl(fileId) {
@@ -747,7 +817,12 @@
   let repeat = 'off'; // off | all | one
   let current = null;
   let currentUrl = null;
-  let prefetched = { id: null, promise: null };
+  let loadedId = null; // Titel, der gerade im Audio-Element liegt
+  const ready = new Map(); // vorgeladene Titel: id -> { promise, blob }
+  let retryTimer = null;
+  let retries = 0;
+  let brokenInRow = 0;
+  let waitingForLogin = false;
   let loadToken = 0;
   let audioUnlocked = false;
 
@@ -798,28 +873,60 @@
     if (currentTab === 'queue') render();
   }
 
-  async function getBlob(id) {
-    if (prefetched.id === id && prefetched.promise) {
-      const p = prefetched.promise;
-      prefetched = { id: null, promise: null };
-      try {
-        return await p;
-      } catch (e) { /* neu laden */ }
+  function fetchBlob(id) {
+    return driveFetch(mediaUrl(id)).then((r) => r.blob());
+  }
+  function getBlob(id) {
+    const e = ready.get(id);
+    return e ? e.promise.catch(() => fetchBlob(id)) : fetchBlob(id);
+  }
+
+  // Die nächsten n Titel in Abspielreihenfolge
+  function upcoming(n) {
+    const ids = [];
+    if (repeat === 'one') return ids;
+    for (let i = 1; i <= n && i < order.length; i++) {
+      let p = pos + i;
+      if (p >= order.length) {
+        if (repeat !== 'all') break;
+        p -= order.length;
+      }
+      const id = queue[order[p]];
+      if (id && !ids.includes(id)) ids.push(id);
     }
-    const res = await driveFetch(mediaUrl(id));
-    return res.blob();
+    return ids;
   }
 
-  function prefetchNext() {
-    const n = nextPos(false);
-    if (n < 0) return;
-    const id = queue[order[n]];
-    if (prefetched.id === id || !id) return;
-    prefetched = { id, promise: driveFetch(mediaUrl(id)).then((r) => r.blob()) };
-    prefetched.promise.catch(() => {});
+  // Titel vorausladen, einen nach dem anderen. Klappt die stille Neuanmeldung nicht, vor Ablauf mehr Vorrat anlegen.
+  let prefetching = false;
+  async function prefetchNext() {
+    const soon = !tokenValid() || token.exp - Date.now() < 10 * 60 * 1000;
+    const ids = upcoming(soon && Date.now() < renewBlockedUntil ? 10 : 2);
+    for (const id of [...ready.keys()]) if (!ids.includes(id)) ready.delete(id);
+    if (prefetching) return;
+    const id = ids.find((x) => !ready.has(x));
+    if (!id) return;
+    prefetching = true;
+    const entry = { promise: fetchBlob(id), blob: null };
+    ready.set(id, entry);
+    let ok = false;
+    try {
+      entry.blob = await entry.promise;
+      ok = true;
+    } catch (e) {
+      if (ready.get(id) === entry) ready.delete(id); // späterer Versuch über keepGoing
+    }
+    prefetching = false;
+    if (ok) prefetchNext();
   }
 
-  async function playAt(p, startTime, autoplay) {
+  // Läuft regelmäßig während der Wiedergabe: Zugang rechtzeitig verlängern, Vorrat auffüllen
+  async function keepGoing() {
+    if (!tokenValid() || token.exp - Date.now() < 10 * 60 * 1000) await renewToken();
+    prefetchNext();
+  }
+
+  async function playAt(p, startTime, autoplay, isRetry) {
     if (p < 0 || p >= order.length) return;
     pos = p;
     const id = queue[order[p]];
@@ -827,14 +934,25 @@
     if (!t) return;
     current = t;
     const my = ++loadToken;
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    if (!isRetry) retries = 0;
+    waitingForLogin = false;
+    restoreTime = startTime || 0;
     updateNowPlaying();
     highlightCurrent();
-    status('Lade „' + displayTitle(t) + '“ …');
     try {
-      const blob = await getBlob(id);
-      if (my !== loadToken) return;
+      // Vorgeladene Titel ohne Pause starten, damit Android die Seite bei ausgeschaltetem Bildschirm nicht anhält
+      const e = ready.get(id);
+      let blob = e && e.blob;
+      if (!blob) {
+        status('Lade „' + displayTitle(t) + '“ …');
+        blob = await getBlob(id);
+        if (my !== loadToken) return;
+      }
       if (currentUrl) URL.revokeObjectURL(currentUrl);
       currentUrl = URL.createObjectURL(blob);
+      loadedId = id;
       audio.src = currentUrl;
       if (startTime) {
         audio.addEventListener('loadedmetadata', function once() {
@@ -846,10 +964,16 @@
       if (autoplay !== false) {
         try {
           await audio.play();
-        } catch (e) {
+        } catch (err) {
+          if (my !== loadToken) return;
+          if (err.name === 'NotSupportedError') {
+            skipBroken();
+            return;
+          }
           // Autoplay blockiert: Nutzer muss Play drücken
-          blocked = true;
+          blocked = err.name === 'NotAllowedError';
         }
+        if (my !== loadToken) return;
       }
       status('');
       if (blocked) showTapToPlay();
@@ -858,8 +982,33 @@
       prefetchNext();
     } catch (e) {
       if (my !== loadToken) return;
-      handleError(e);
+      if (e instanceof NeedLogin) {
+        waitingForLogin = autoplay !== false;
+        saveState();
+        handleError(e);
+      } else if (e.gone) {
+        skipBroken();
+      } else {
+        // Netz weg oder Drive überlastet: weiter versuchen statt stehen bleiben
+        console.error(e);
+        if (retries >= 40) return handleError(e);
+        retries++;
+        status('Keine Verbindung. „' + displayTitle(t) + '“ startet, sobald es wieder geht …');
+        retryTimer = setTimeout(() => playAt(pos, startTime, autoplay, true), Math.min(15000, 1000 * 2 ** retries));
+      }
     }
+  }
+  window.addEventListener('online', () => {
+    if (retryTimer) playAt(pos, restoreTime, true, true);
+  });
+
+  // Defekte oder gelöschte Datei überspringen, aber nicht endlos
+  function skipBroken() {
+    const title = current ? displayTitle(current) : '';
+    const n = nextPos(true);
+    brokenInRow++;
+    if (n >= 0 && n !== pos && brokenInRow < 5) playAt(n);
+    status('„' + title + '“ lässt sich nicht abspielen.', 4000);
   }
 
   async function readTags(t, blob) {
@@ -932,7 +1081,7 @@
       if (lib && lib.tracks.length) playList(lib.tracks.map((t) => t.id));
       return;
     }
-    if (!currentUrl) {
+    if (!currentUrl || loadedId !== current.id) {
       playAt(pos, 0);
       return;
     }
@@ -950,7 +1099,6 @@
     if (asNext) order.splice(pos + 1, 0, qi);
     else order.push(qi);
     status(asNext ? 'Wird als Nächstes gespielt' : 'Zur Warteschlange hinzugefügt', 1800);
-    prefetched = { id: null, promise: null };
     prefetchNext();
     saveState();
     if (currentTab === 'queue') render();
@@ -962,7 +1110,6 @@
     if (orderPos < pos) pos--;
     // Queue-Eintrag bleibt, Index-Bezug bleibt gültig
     void qi;
-    prefetched = { id: null, promise: null };
     prefetchNext();
     saveState();
     render();
@@ -975,7 +1122,7 @@
       pos,
       shuffle,
       repeat,
-      time: audio.currentTime || 0,
+      time: (current && loadedId === current.id ? audio.currentTime : restoreTime) || 0,
       volume: audio.volume,
       tab: currentTab,
       genre: genreFilter,
@@ -1433,7 +1580,6 @@
     $('shuffleBtn').onclick = () => {
       shuffle = !shuffle;
       buildOrder(true);
-      prefetched = { id: null, promise: null };
       prefetchNext();
       updateToggles();
       saveState();
@@ -1441,6 +1587,7 @@
     };
     $('repeatBtn').onclick = () => {
       repeat = { off: 'all', all: 'one', one: 'off' }[repeat];
+      prefetchNext();
       updateToggles();
       saveState();
     };
@@ -1481,7 +1628,11 @@
       next(false);
     });
     audio.addEventListener('error', () => {
-      if (audio.src && audio.src !== SILENT && current) status('Dieser Titel lässt sich nicht abspielen.', 4000);
+      // audio.error ist leer, wenn inzwischen schon der nächste Titel geladen wird
+      if (audio.error && audio.src && audio.src !== SILENT && current && loadedId === current.id) skipBroken();
+    });
+    audio.addEventListener('playing', () => {
+      if (audio.src !== SILENT) brokenInRow = 0;
     });
 
     document.querySelectorAll('.tab').forEach((b) => {
@@ -1561,7 +1712,9 @@
       if (document.visibilityState === 'hidden') saveState();
     });
     setInterval(() => {
-      if (!audio.paused) saveState();
+      if (audio.paused) return;
+      saveState();
+      keepGoing();
     }, 15000);
   }
 
@@ -1697,6 +1850,7 @@
         render();
       }
       enrichTags();
+      rememberAccount();
       if (current) {
         // Letzten Titel bereitlegen, aber nicht automatisch starten
         $('playBtn').onclick = () => {

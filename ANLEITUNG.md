@@ -48,7 +48,7 @@ Danach startet der Player mit eigenem Icon im Vollbild, und die Musik lässt sic
 
 ## Gut zu wissen
 
-- Google meldet die App aus Sicherheitsgründen etwa jede Stunde ab. Dann erscheint unten ein Hinweis;
+- Google meldet die App etwa jede Stunde ab. Der Player meldet sich im Hintergrund selbst neu an. Klappt das nicht, erscheint unten ein Hinweis;
   ein Tippen darauf meldet dich ohne Passwort neu an. Warteschlange und Position bleiben erhalten.
 - Neue Alben im Drive-Ordner? Oben rechts auf ⟳ tippen, dann wird die Bibliothek neu eingelesen.
 - Künstler und Album ergeben sich aus der Ordnerstruktur `Künstler / Album / Titel.mp3`.
